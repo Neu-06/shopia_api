@@ -9,8 +9,11 @@ router.register('usuarios', UsuarioViewSet, basename='usuarios')
 router.register('clientes', ClienteViewSet, basename='clientes')  
 router.register('bitacora', BitacoraViewSet, basename='bitacora')
 router.register('notificaciones', NotificacionViewSet, basename='notificaciones')
+router.register('mis-notificaciones', NotificacionClienteViewSet, basename='mis-notificaciones')
+router.register('notificacionesleida', NotificacionLeidaViewSet, basename='notificacionesleida')
 
 urlpatterns = [
+    # Autenticación
     path('cuenta/token/', LoginJWTView.as_view(), name='token_obtain_pair'),
     path('cuenta/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('cuenta/logout/', LogoutJWTView.as_view(), name='logout'),
@@ -18,5 +21,7 @@ urlpatterns = [
     path('cuenta/registro/', RegistroView.as_view(), name='registro'),
     path('cuenta/solicitar-recuperacion/', SolicitarRecuperacionView.as_view(), name='solicitar_recuperacion'),
     path('cuenta/confirmar-recuperacion/', ConfirmarRecuperacionView.as_view(), name='confirmar_recuperacion'),
+    
+    # CRUD y otros endpoints
     path('cuenta/', include(router.urls)),
 ]

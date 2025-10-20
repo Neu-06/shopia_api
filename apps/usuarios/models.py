@@ -110,16 +110,96 @@ class Bitacora(models.Model):
         return f"{self.usuario.correo} - {self.accion} - {self.fecha}"
 
 class Notificacion(models.Model):
-    asunto = models.CharField(max_length=200)
-    mensaje = models.TextField()
-    fecha_push = models.DateTimeField(auto_now_add=True)
-    usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='notificaciones')
+    TIPO_CHOICES = (
+        ('info', 'Información'),
+        ('warning', 'Advertencia'),
+        ('error', 'Error'),
+        ('success', 'Éxito'),
+        ('promocion', 'Promoción'),
+        ('sistema', 'Sistema'),
+    )
+    
+    PLATAFORMA_CHOICES = (
+        ('web', 'Web'),
+        ('email', 'Email'),
+        ('push', 'Push'),
+        ('sms', 'SMS'),
+    )
+    
+    titulo = models.CharField(max_length=200)
+    descripcion = models.TextField()
+    tipo = models.CharField(max_length=20, choices=TIPO_CHOICES, default='info')
+    plataforma = models.CharField(max_length=20, choices=PLATAFORMA_CHOICES, default='web')
+    fecha_inicio = models.DateTimeField(default=timezone.now)
+    fecha_fin = models.DateTimeField(null=True, blank=True)
+    estado = models.BooleanField(default=True) 
+    
+    # Relación many-to-many con usuarios a través de la tabla intermedia
+    usuarios = models.ManyToManyField(
+        Usuario, 
+        through='NotificacionLeida', 
+        related_name='notificaciones_recibidas'
+    )
+    
+    # Campos de auditoria
+    creado_por = models.ForeignKey(
+        Usuario, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True,
+        related_name='notificaciones_creadas'
+    )
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return self.asunto
+        return self.titulo
+
+    def esta_activa(self):
+        """Verifica si la notificación está activa y dentro del rango de fechas"""
+        ahora = timezone.now()
+        if not self.estado:
+            return False
+        if self.fecha_inicio > ahora:
+            return False
+        if self.fecha_fin and self.fecha_fin < ahora:
+            return False
+        return True
+
+    def total_lecturas(self):
+        """Retorna el total de usuarios que han leído esta notificación"""
+        return self.notificacion_leidas.count()
+
+    def total_usuarios_objetivo(self):
+        """Retorna el total de usuarios que deberían ver esta notificación"""
+        return self.usuarios.count()
+
+    def porcentaje_leido(self):
+        """Retorna el porcentaje de usuarios que han leído la notificación"""
+        total = self.total_usuarios_objetivo()
+        if total == 0:
+            return 0
+        leidos = self.total_lecturas()
+        return round((leidos / total) * 100, 2)
 
     class Meta:
         db_table = 'notificacion'
         verbose_name = 'Notificación'
         verbose_name_plural = 'Notificaciones'
-        ordering = ['-fecha_push']
+        ordering = ['-fecha_creacion']
+
+class NotificacionLeida(models.Model):
+    usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE)
+    notificacion = models.ForeignKey(Notificacion, on_delete=models.CASCADE, related_name='notificacion_leidas')
+    fecha_lectura = models.DateTimeField(auto_now_add=True)
+    plataforma_lectura = models.CharField(max_length=20, default='web')  # Dónde la leyó
+    
+    class Meta:
+        db_table = 'notificacion_leida'
+        unique_together = ('usuario', 'notificacion')  
+        verbose_name = 'Notificación Leída'
+        verbose_name_plural = 'Notificaciones Leídas'
+        ordering = ['-fecha_lectura']
+
+    def __str__(self):
+        return f"{self.usuario.correo} leyó '{self.notificacion.titulo}'"
