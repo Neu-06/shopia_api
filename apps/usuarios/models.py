@@ -134,11 +134,11 @@ class Notificacion(models.Model):
     fecha_fin = models.DateTimeField(null=True, blank=True)
     estado = models.BooleanField(default=True) 
     
-    # Relación many-to-many con usuarios a través de la tabla intermedia
     usuarios = models.ManyToManyField(
         Usuario, 
-        through='NotificacionLeida', 
-        related_name='notificaciones_recibidas'
+        related_name='notificaciones_recibidas',
+        blank=True,
+        help_text="Usuarios que deberían ver esta notificación"
     )
     
     # Campos de auditoria
@@ -168,7 +168,7 @@ class Notificacion(models.Model):
 
     def total_lecturas(self):
         """Retorna el total de usuarios que han leído esta notificación"""
-        return self.notificacion_leidas.count()
+        return NotificacionLeida.objects.filter(notificacion=self).count()
 
     def total_usuarios_objetivo(self):
         """Retorna el total de usuarios que deberían ver esta notificación"""
@@ -190,9 +190,9 @@ class Notificacion(models.Model):
 
 class NotificacionLeida(models.Model):
     usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE)
-    notificacion = models.ForeignKey(Notificacion, on_delete=models.CASCADE, related_name='notificacion_leidas')
+    notificacion = models.ForeignKey(Notificacion, on_delete=models.CASCADE, related_name='lecturas')
     fecha_lectura = models.DateTimeField(auto_now_add=True)
-    plataforma_lectura = models.CharField(max_length=20, default='web')  # Dónde la leyó
+    plataforma_lectura = models.CharField(max_length=20, default='web')
     
     class Meta:
         db_table = 'notificacion_leida'
