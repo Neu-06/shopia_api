@@ -172,14 +172,22 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Logging - Disable for speed
 LOGGING = {
     'version': 1,
-    'disable_existing_loggers': True,
+    'disable_existing_loggers': False, # <--- CAMBIADO A False
     'handlers': {
-        'null': {
-            'class': 'logging.NullHandler',
+        'console': {
+            'class': 'logging.StreamHandler', # <--- Imprime a la consola
         },
     },
     'root': {
-        'handlers': ['null'],
+        'handlers': ['console'],
+        'level': 'WARNING', # Puedes poner 'INFO' o 'DEBUG' para ver más
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': os.getenv('DJANGO_LOG_LEVEL', 'INFO'),
+            'propagate': False,
+        },
     },
 }
 
