@@ -35,6 +35,8 @@ ALLOWED_HOSTS = [
     '.railway.app',
     '.up.railway.app',
     config('RAILWAY_PUBLIC_DOMAIN', default=''),
+    '.onrender.com',
+    os.getenv('RENDER_EXTERNAL_HOSTNAME', ''),
     '*',  
 ]
 
