@@ -74,8 +74,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",  
     "http://127.0.0.1:5173",
     "http://localhost:3000",  
-    config('FRONTEND_URL', default=''),  
-    config('FLUTTER_WEB_URL', default=''),  
+    config('FRONTEND_URL', default=''),
 ]
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
