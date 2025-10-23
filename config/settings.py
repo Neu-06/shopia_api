@@ -35,6 +35,8 @@ ALLOWED_HOSTS = [
     '.railway.app',
     '.up.railway.app',
     config('RAILWAY_PUBLIC_DOMAIN', default=''),
+    '.onrender.com',
+    os.getenv('RENDER_EXTERNAL_HOSTNAME', ''),
     '*',  
 ]
 
@@ -73,8 +75,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",  
     "http://127.0.0.1:5173",
     "http://localhost:3000",  
-    config('FRONTEND_URL', default=''),  
-    config('FLUTTER_WEB_URL', default=''),  
+    config('FRONTEND_URL', default=''),
 ]
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
@@ -172,14 +173,22 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Logging - Disable for speed
 LOGGING = {
     'version': 1,
-    'disable_existing_loggers': True,
+    'disable_existing_loggers': False, # <--- CAMBIADO A False
     'handlers': {
-        'null': {
-            'class': 'logging.NullHandler',
+        'console': {
+            'class': 'logging.StreamHandler', # <--- Imprime a la consola
         },
     },
     'root': {
-        'handlers': ['null'],
+        'handlers': ['console'],
+        'level': 'WARNING', # Puedes poner 'INFO' o 'DEBUG' para ver más
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': os.getenv('DJANGO_LOG_LEVEL', 'INFO'),
+            'propagate': False,
+        },
     },
 }
 

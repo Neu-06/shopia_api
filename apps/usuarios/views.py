@@ -605,6 +605,9 @@ def registrar_bitacora(usuario, accion, descripcion="", request=None):
     ip = None
     if request:
         ip = request.META.get("HTTP_X_FORWARDED_FOR", request.META.get("REMOTE_ADDR"))
+        if ip and ',' in ip:
+            ip = ip.split(',')[0].strip()
+    
     Bitacora.objects.create(
         usuario=usuario, accion=accion, descripcion=descripcion, ip=ip
     )
