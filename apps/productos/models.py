@@ -2,10 +2,7 @@ from django.db import models
 
 # Create your models here.
 class Categoria(models.Model):
-    """
-    Almacena las categoriaas para los productos.
-    Una categoriaa puede tener muchos productos.
-    """
+    
     
     nombre = models.CharField(max_length=100, unique=True, help_text="Nombre de la categoría")
     descripcion = models.TextField(blank=True, null=True, help_text="Descripción de la categoría")
@@ -24,6 +21,7 @@ class Producto(models.Model):
     Se relaciona con una Categoría.
     """
     nombre = models.CharField(max_length=200, help_text="Nombre del producto")
+    marca= models.CharField(max_length=50,help_text="Marca del producto",default="Generico")
     descripcion = models.TextField(help_text="Descripción detallada del producto")
     precio = models.DecimalField(max_digits=10, decimal_places=2, help_text="Precio del producto")
     stock = models.PositiveIntegerField(default=0, help_text="Cantidad en inventario")
@@ -38,6 +36,7 @@ class Producto(models.Model):
     url_imagen_principal = models.URLField(max_length=500, blank=True, null=True, help_text="URL de la imagen principal del producto")
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
+    descuento = models.FloatField(default=0.0, help_text="Descuento aplicado al producto")
 
 
     class Meta:
