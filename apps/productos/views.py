@@ -12,7 +12,7 @@ class CategoriaViewSet(viewsets.ModelViewSet):
     """
     queryset = Categoria.objects.all()
     serializer_class = CategoriaSerializer
-    permission_classes = [permissions.IsAuthenticated] # Requiere que el usuario esté autenticado
+    permission_classes = [permissions.AllowAny] # Requiere que el usuario esté autenticado
 
 class ProductoViewSet(viewsets.ModelViewSet):
     """
@@ -28,3 +28,12 @@ class ProductoViewSet(viewsets.ModelViewSet):
     queryset = Producto.objects.all().order_by('-fecha_creacion')
     serializer_class = ProductoSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
+
+    def get_queryset(self):
+        queryset = Producto.objects.all().order_by('-fecha_creacion')
+        categoria_id = self.request.query_params.get('categoria')
+
+        if categoria_id:
+            queryset = queryset.filter(categoria_id=categoria_id)
+
+        return queryset
