@@ -59,6 +59,7 @@ class ImagenProducto(models.Model):
         help_text="Producto al que pertenece la imagen"
     )
     url = models.URLField(max_length=500, help_text="URL de la imagen")
+    public_id = models.CharField(max_length=255, blank=True, null=True, help_text="Public ID de Cloudinary para poder eliminar la imagen")
     descripcion = models.CharField(max_length=200, blank=True, null=True, help_text="Texto alternativo o descripción de la imagen")
 
     class Meta:
@@ -66,4 +67,4 @@ class ImagenProducto(models.Model):
         verbose_name_plural = "Imágenes de Productos"
 
     def __str__(self):
-        return f"Imagen para {self.producto.nombre}" 
+        return f"Imagen para {self.producto.nombre}"

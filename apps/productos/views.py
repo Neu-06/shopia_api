@@ -1,5 +1,8 @@
 from rest_framework import viewsets, permissions
-from .models import Categoria, Producto
+from rest_framework.decorators import action
+from rest_framework.response import Response
+import cloudinary.uploader
+from .models import Categoria, Producto, ImagenProducto
 from .serializers import CategoriaSerializer, ProductoSerializer
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 
@@ -17,14 +20,38 @@ class CategoriaViewSet(viewsets.ModelViewSet):
 class ProductoViewSet(viewsets.ModelViewSet):
     """
     API endpoint que permite ver y editar productos.
-    
-    - GET /api/productos/ -> Devuelve la lista de todos los productos.
-    - POST /api/productos/ -> Crea un nuevo producto.
-    - GET /api/productos/{id}/ -> Devuelve los detalles de un producto.
-    - PUT /api/productos/{id}/ -> Actualiza un producto completo.
-    - PATCH /api/productos/{id}/ -> Actualiza un producto parcialmente.
-    - DELETE /api/productos/{id}/ -> Elimina un producto.
     """
     queryset = Producto.objects.all().order_by('-fecha_creacion')
     serializer_class = ProductoSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
+    
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+    
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+    
+    def destroy(self, request, *args, **kwargs):
+        """Elimina un producto y sus imágenes de Cloudinary"""
+        instance = self.get_object()
+        # Eliminar imágenes de Cloudinary antes de eliminar el producto
+        for imagen in instance.imagenes.all():
+            if imagen.public_id:
+                try:
+                    cloudinary.uploader.destroy(imagen.public_id)
+                except Exception as e:
+                    print(f"Error al eliminar imagen {imagen.public_id}: {e}")
+        
+        return super().destroy(request, *args, **kwargs)
+    
+    @action(detail=False, methods=['post'])
+    def delete_image(self, request):
+        """Elimina una imagen de Cloudinary"""
+        public_id = request.data.get('public_id')
+        if public_id:
+            try:
+                cloudinary.uploader.destroy(public_id)
+                return Response({'success': True})
+            except Exception as e:
+                return Response({'error': str(e)}, status=400)
+        return Response({'error': 'public_id requerido'}, status=400)
