@@ -81,7 +81,7 @@ class CatalogoView(APIView):
             cat_id = prod.categoria_id
             if cat_id not in productos_dict:
                 productos_dict[cat_id] = []
-            if len(productos_dict[cat_id]) < 6:
+            if len(productos_dict[cat_id]) < 5:
                 productos_dict[cat_id].append(prod)
 
         data = []
