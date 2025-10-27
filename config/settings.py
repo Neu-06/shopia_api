@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     # App
     'apps.usuarios',
     'apps.productos',
+    'apps.pagos'
 ]
 
 AUTH_USER_MODEL = 'usuarios.Usuario'
