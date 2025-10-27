@@ -26,6 +26,6 @@ urlpatterns = [
     path('api/', include([
         path('', include('apps.usuarios.urls')),
         path('',include('apps.productos.urls')),
-        path('',include('apps.pagos.urls')),
+        path('',include('apps.ventas.urls')),
     ])),
 ]
