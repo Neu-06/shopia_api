@@ -70,6 +70,7 @@ class CatalogoView(APIView):
         # Trae todos los productos con sus imágenes en una sola consulta
         productos_por_categoria = (
             Producto.objects
+            .filter(estado=True)
             .select_related('categoria')
             .prefetch_related('imagenes')
             .order_by('categoria_id', '-fecha_creacion')
