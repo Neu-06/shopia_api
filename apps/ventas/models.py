@@ -135,3 +135,56 @@ class Pago(models.Model):
     def __str__(self):
         return f"Pago de {self.monto} para Venta #{self.venta.id} ({self.get_estado_display()})"
 
+class Carrito(models.Model):
+    usuario = models.OneToOneField(
+        'usuarios.Usuario',
+        on_delete=models.CASCADE,
+        related_name="carrito",
+        verbose_name="Usuario"
+    )
+    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
+    fecha_actualizacion = models.DateTimeField(auto_now=True, verbose_name="Última Actualización")
+
+    class Meta:
+        verbose_name = "Carrito"
+        verbose_name_plural = "Carritos"
+
+    def __str__(self):
+        return f"Carrito de {self.usuario.correo}"
+
+    def total_items(self):
+        return sum(item.cantidad for item in self.items.all())
+
+    def total_precio(self):
+        return sum(item.subtotal() for item in self.items.all())
+
+class ItemCarrito(models.Model):
+    carrito = models.ForeignKey(
+        Carrito,
+        on_delete=models.CASCADE,
+        related_name="items",
+        verbose_name="Carrito"
+    )
+    producto = models.ForeignKey(
+        'productos.Producto',
+        on_delete=models.CASCADE,
+        verbose_name="Producto"
+    )
+    precio_unitario = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        verbose_name="Precio Unitario"
+    )
+    cantidad = models.PositiveIntegerField(verbose_name="Cantidad")
+
+    class Meta:
+        verbose_name = "Item del Carrito"
+        verbose_name_plural = "Items del Carrito"
+        unique_together = ('carrito', 'producto')
+
+    def __str__(self):
+        return f"{self.cantidad} x {self.producto.nombre}"
+
+    def subtotal(self):
+        return self.precio_unitario * self.cantidad
+
