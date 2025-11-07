@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django_extensions',
 
     # DRF + CORS
     'rest_framework',
@@ -59,7 +60,8 @@ INSTALLED_APPS = [
     # App
     'apps.usuarios',
     'apps.productos',
-    'apps.ventas'
+    'apps.ventas',
+    'apps.reportes',
 ]
 
 AUTH_USER_MODEL = 'usuarios.Usuario'
@@ -75,7 +77,8 @@ REST_FRAMEWORK = {
 
 # CORS (simple dev)
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",  
+    "http://localhost:5173",
+    "http://localhost:8000",  
     "http://127.0.0.1:5173",
     "http://localhost:3000",  
     config('FRONTEND_URL', default=''),
