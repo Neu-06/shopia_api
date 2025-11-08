@@ -225,13 +225,13 @@ def procesar_comando_voz(texto: str) -> dict:
         elif intent_string == "REPORTE_DASH_CLIENTES":
             return {"accion": "navegar", 
                     "reporte_id": "clientes", 
-                    "url": "/dashboard/reportes/clientes", 
+                    "url": "/dashboard/reportes/dash/clientes", 
                     "params": params}
         
         elif intent_string == "REPORTE_DASH_VENTAS":
             return {"accion": "navegar", 
                     "reporte_id": "ventas", 
-                    "url": "/dashboard/reportes/ventas", 
+                    "url": "/dashboard/reportes/dash/ventas", 
                     "params": params}
 
     
