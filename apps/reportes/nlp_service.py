@@ -4,10 +4,71 @@ from spacy.pipeline import EntityRuler
 import traceback
 from datetime import datetime, timedelta
 from dateutil.relativedelta import relativedelta
+import re
 
 
 nlp = None
 matcher = None
+
+def _extraer_precios(texto: str) -> dict:
+    """
+    Extrae rangos de precio (ej: "entre 100 y 500", "menos de 300").
+    """
+    params = {}
+    
+    # "entre X y Y" / "de X a Y"
+    match_rango = re.search(r"(?:entre|de)\s+(\d+)\s*(?:y|a)\s*(\d+)", texto, re.IGNORECASE)
+    if match_rango:
+        params["precio__gte"] = int(match_rango.group(1)) # gte = greater than or equal
+        params["precio__lte"] = int(match_rango.group(2)) # lte = less than or equal
+        return params
+
+    # "menos de X" / "hasta X"
+    match_max = re.search(r"(?:menos de|hasta)\s+(\d+)", texto, re.IGNORECASE)
+    if match_max:
+        params["precio__lte"] = int(match_max.group(1))
+        return params
+
+    # "más de X" / "desde X"
+    match_min = re.search(r"(?:más de|desde)\s+(\d+)", texto, re.IGNORECASE)
+    if match_min:
+        params["precio__gte"] = int(match_min.group(1))
+        return params
+        
+    return params
+
+def _cargar_categorias_dinamicas(nlp_pipe):
+    """
+    Carga dinámicamente las categorías desde la BD de Django
+    para que el NLP las reconozca.
+    """
+    print("[NLP Service] Cargando categorías dinámicas desde la BD...")
+    try:
+        # Importamos el modelo aquí para evitar carga circular
+        from apps.productos.models import Categoria
+        
+        categorias = Categoria.objects.all()
+        if not categorias.exists():
+            print("[NLP Service] No se encontraron categorías en la BD.")
+            return []
+
+        nuevos_patrones = []
+        for cat in categorias:
+            # Añadimos un patrón para el nombre de la categoría
+            # Ej: {"label": "CATEGORIA", "pattern": "teclados", "id": "2"}
+            pattern = {"label": "CATEGORIA", "pattern": cat.nombre.lower(), "id": str(cat.id)}
+            nuevos_patrones.append(pattern)
+        
+        # Añadimos los patrones al EntityRuler
+        ruler = nlp_pipe.get_pipe("entity_ruler")
+        ruler.add_patterns(nuevos_patrones)
+        print(f"[NLP Service] ¡Éxito! {len(nuevos_patrones)} categorías añadidas al NLP.")
+        
+    except Exception as e:
+        print(f"[NLP Service] ERROR al cargar categorías dinámicas: {e}")
+        traceback.print_exc()
+
+
 
 def _convertir_entidad_fecha(entidad_texto: str) -> dict:
     """
@@ -67,28 +128,47 @@ if nlp:
     #definicion de fechas
     ruler = nlp.add_pipe("entity_ruler", before="ner")
     patterns = [
+        #para reportes
         {"label": "FECHA_RELATIVA", "pattern": "hoy", "id": "HOY"},
         {"label": "FECHA_RELATIVA", "pattern": "ayer", "id": "AYER"},
         {"label": "FECHA_RELATIVA", "pattern": [{"LOWER": "última"}, {"LOWER": "semana"}], "id": "ULTIMA_SEMANA"},
         {"label": "FECHA_RELATIVA", "pattern": [{"LOWER": "último"}, {"LOWER": "mes"}], "id": "ULTIMO_MES"},
+    
+        #para productos
+        {"label": "PRECIO", "pattern": [{"LOWER": {"IN": ["entre", "de"]}}, {"IS_DIGIT": True}, {"LOWER": {"IN": ["y", "a"]}}, {"IS_DIGIT": True}]},
+        {"label": "PRECIO", "pattern": [{"LOWER": "menos"}, {"LOWER": "de"}, {"IS_DIGIT": True}]},
+        {"label": "PRECIO", "pattern": [{"LOWER": "hasta"}, {"IS_DIGIT": True}]},
+        {"label": "PRECIO", "pattern": [{"LOWER": "más"}, {"LOWER": "de"}, {"IS_DIGIT": True}]},
+        {"label": "PRECIO", "pattern": [{"LOWER": "desde"}, {"IS_DIGIT": True}]},
+    
     ]
     ruler.add_patterns(patterns)
     
     #definir lo que se quiere
     matcher = Matcher(nlp.vocab)
-    
+    _cargar_categorias_dinamicas(nlp)
+    #para reportes
     #todos llevan a la desarga de un pdf o navegacion al dashboard
     pattern_pdf_ventas = [{"LOWER": {"IN": ["reporte", "listado", "descargar"]}}, {"LOWER": "de", "OP": "?"}, {"LOWER": "ventas"}]
     pattern_pdf_clientes = [{"LOWER": {"IN": ["reporte", "listado", "descargar"]}}, {"LOWER": "de", "OP": "?"}, {"LOWER": "clientes"}]
 
     pattern_dash_clientes = [{"LOWER": "dashboard"}, {"LOWER": "de", "OP": "?"}, {"LOWER": "clientes"}]
     pattern_dash_ventas = [{"LOWER": "dashboard"}, {"LOWER": "de", "OP": "?"}, {"LOWER": "ventas"}]
-
+    
     matcher.add("REPORTE_PDF_VENTAS", [pattern_pdf_ventas])
     matcher.add("REPORTE_PDF_CLIENTES", [pattern_pdf_clientes])
     matcher.add("REPORTE_DASH_CLIENTES", [pattern_dash_clientes])
     matcher.add("REPORTE_DASH_VENTAS", [pattern_dash_ventas])
     
+    #para productos
+    pattern_ver_categoria = [{"LOWER": {"IN": ["mostrar", "ver", "muéstrame"]}}, {"LEMMA": "categoría", "OP": "?"}, {"ENT_TYPE": "CATEGORIA"}]
+    pattern_buscar_precio = [{"LOWER": {"IN": ["buscar", "ver", "mostrar"]}}, {"LOWER": {"IN": ["productos", "cosas"]}}, {"ENT_TYPE": "PRECIO"}]
+    pattern_buscar_texto = [{"LOWER": {"IN": ["buscar", "encontrar"]}}, {"IS_ASCII": True, "OP": "+"}] # Captura el resto de la frase
+
+    matcher.add("BUSCAR_CATEGORIA", [pattern_ver_categoria])
+    matcher.add("BUSCAR_PRECIO", [pattern_buscar_precio])
+    matcher.add("BUSCAR_TEXTO", [pattern_buscar_texto])
+
     print("[NLP Service] Patrones de voz e intenciones cargados.")
 else:
     print("[NLP Service] ADVERTENCIA: NLP deshabilitado (modelo no cargado).")
@@ -101,61 +181,82 @@ def procesar_comando_voz(texto: str) -> dict:
         
     doc = nlp(texto.lower())
     
-    #encontrar la intencion
     matches = matcher(doc)
     if not matches:
-        return {"error": "Comando no reconocido. Intente 'reporte de ventas de ayer'."}
+        return {"error": "Comando no reconocido. Intente 'reporte de ventas' o 'mostrar teclados'."}
 
     matches.sort(key=lambda x: x[2] - x[1], reverse=True)
     match_id, start, end = matches[0]
     intent_string = nlp.vocab.strings[match_id]
     print(f"[NLP DEBUG] Comando '{texto}' -> Intención: {intent_string}")
     
-    #encontrar entidades como fechas
     params = {}
+    
     for ent in doc.ents:
         if ent.label_ == "FECHA_RELATIVA":
+            # Para reportes
             entidad_id = ent.ent_id_
-            print(f"[NLP DEBUG] Entidad encontrada: {ent.text} (ID: {entidad_id})")
+            print(f"[NLP DEBUG] Entidad FECHA encontrada: {ent.text} (ID: {entidad_id})")
             params.update(_convertir_entidad_fecha(entidad_id))
             break 
-
-    # mapeo con los reportes estaticos que ya estan
-    
+        if ent.label_ == "CATEGORIA":
+            # Para búsqueda de categoría
+            entidad_id = ent.ent_id_
+            print(f"[NLP DEBUG] Entidad CATEGORIA encontrada: {ent.text} (ID: {entidad_id})")
+            return {
+                "accion": "navegar",
+                "url": f"/categoria/{entidad_id}", 
+                "params": {}
+            }
+            
+        if ent.label_ == "PRECIO":
+            # Para búsqueda por precio
+            print(f"[NLP DEBUG] Entidad PRECIO encontrada: {ent.text}")
+            params.update(_extraer_precios(ent.text))
+            
+    #Intenciones de Reportes
     if intent_string == "REPORTE_PDF_CLIENTES":
         return {
-            "accion": "descargar",
-            "reporte_id": "clientes",
+            "accion": "descargar", "reporte_id": "clientes",
             "url": "/api/reportes/clientes/pdf/",
-            "fileName": "listado_clientes.pdf",
+            "fileName": "listado_clientes.pdf", "params": params 
+        }
+    elif intent_string == "REPORTE_PDF_VENTAS":
+        return {
+            "accion": "descargar", "reporte_id": "ventas",
+            "url": "/api/reportes/ventas/pdf/", 
+            "fileName": "listado_ventas.pdf", "params": params
+        }
+    elif intent_string == "REPORTE_DASH_CLIENTES":
+        return {
+            "accion": "navegar", "reporte_id": "clientes",
+            "url": "/dashboard/reportes/clientes",
+            "params": params
+        }
+    elif intent_string == "REPORTE_DASH_VENTAS":
+        return {
+            "accion": "navegar", "reporte_id": "ventas",
+            "url": "/dashboard/reportes/ventas", 
+            "params": params
+        }
+
+    # Intenciones de busqueda de productos
+    
+    elif intent_string == "BUSCAR_PRECIO":
+        return {
+            "accion": "navegar",
+            "url": "/catalogo/buscar", 
             "params": params 
         }
         
-    elif intent_string == "REPORTE_PDF_VENTAS":
-        return {
-            "accion": "descargar",
-            "reporte_id": "ventas",
-            "url": "/api/reportes/ventas/pdf/",
-            "fileName": "listado_ventas.pdf",
-            "params": params
-        }
+    elif intent_string == "BUSCAR_TEXTO":
+        texto_busqueda = doc[start + 1 : end].text.strip()
+        if texto_busqueda:
+            params["search"] = texto_busqueda 
+            return {
+                "accion": "navegar",
+                "url": "/catalogo/buscar",
+                "params": params 
+            }
 
-    
-    elif intent_string == "REPORTE_DASH_CLIENTES":
-        return {
-            "accion": "navegar",
-            "reporte_id": "clientes",
-            "url": "/api/reportes/dash/clientes",
-            "params": params
-        }
-
-    elif intent_string == "REPORTE_DASH_VENTAS":
-        return {
-            "accion": "navegar",
-            "reporte_id": "ventas",
-            "url": "/api/reportes/dash/ventas",
-            "params": params
-        }
-
-    return {"error": "Intención no mapeada."}
-
+    return {"error": "Comando reconocido, pero no se pudo procesar."}
