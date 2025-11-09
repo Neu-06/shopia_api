@@ -32,4 +32,12 @@ urlpatterns = [
          name='procesar_comando_voz'),
      
 
+     path('mas_vendidos/pdf/',
+          views.generar_reporte_mas_vendidos_pdf,
+          name='reporte_mas_vendidos_pdf'),
+     
+     path('mas_vendidos/excel/',
+          views.generar_reporte_mas_vendidos_excel,
+          name='reporte_mas_vendidos_excel'),
+
 ]
