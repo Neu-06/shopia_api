@@ -784,3 +784,217 @@ def procesar_comando_voz_json(request):
             {"error": f"Error interno en el servidor NLP: {e}"}, 
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
+    
+
+#views para generar reportes por mes
+
+def get_mas_vendidos_data(request):
+    
+    fecha_inicio, fecha_fin = _get_optional_date_range(request)
+    
+    categoria_id = request.query_params.get('categoria', None)
+    if not categoria_id:
+        categoria_id = request.query_params.get('categoria_id', None)
+    
+    titulo_reporte = "Reporte de Productos Más Vendidos"
+    filtros_aplicados = []
+
+    try:
+        detalle_qs = DetalleVenta.objects.all()
+
+        if fecha_inicio and fecha_fin:
+            detalle_qs = detalle_qs.filter(venta__fecha__date__range=[fecha_inicio, fecha_fin])
+            filtros_aplicados.append(f"Fechas: {fecha_inicio} a {fecha_fin}")
+        
+        if categoria_id:
+            try:
+                detalle_qs = detalle_qs.filter(producto__categoria__id=categoria_id)
+                categoria_obj = Categoria.objects.get(id=categoria_id)
+                filtros_aplicados.append(f"Categoría: {categoria_obj.nombre}")
+            except Categoria.DoesNotExist:
+                print(f"[WARN] Categoria ID {categoria_id} no encontrada.")
+                pass
+        
+        top_productos_data = detalle_qs.values(
+            'producto__id', 
+            'producto__nombre',
+            'producto__categoria__nombre' 
+        ).annotate(
+            total_unidades=Sum('cantidad') 
+        ).order_by('-total_unidades')[:10] 
+
+        if filtros_aplicados:
+            titulo_reporte = f"Top 10 Más Vendidos ({', '.join(filtros_aplicados)})"
+        else:
+            titulo_reporte = "Top 10 Más Vendidos (Histórico)"
+
+        return top_productos_data, titulo_reporte, fecha_inicio, fecha_fin
+
+    except Exception as e:
+        traceback.print_exc()
+        raise e 
+
+
+@api_view(['GET']) 
+@permission_classes([IsAuthenticated])
+def generar_reporte_mas_vendidos_pdf(request):
+    
+    try:
+        usuario_perfil = _get_user_permission(request)
+    except Exception as e:
+        return HttpResponse(f"Error de permisos: {e}", status=403)
+    
+    try:
+        top_productos_data, titulo_reporte, fecha_inicio, fecha_fin = get_mas_vendidos_data(request)
+    except Exception as e:
+        return HttpResponse(f"Error al consultar la base de datos (Más Vendidos): {e}", status=500)
+
+    title_style, header_style, normal_center, normal_left, normal_right = _get_pdf_styles()
+
+    data = [
+        [
+            Paragraph("<b>Ranking</b>", header_style),
+            Paragraph("<b>ID Producto</b>", header_style),
+            Paragraph("<b>Nombre Producto</b>", header_style),
+            Paragraph("<b>Categoría</b>", header_style),
+            Paragraph("<b>Unidades Vendidas</b>", header_style),
+        ]
+    ]
+
+    try:
+        for i, item in enumerate(top_productos_data):
+            data.append([
+                Paragraph(str(i + 1), normal_center),
+                Paragraph(str(item['producto__id']), normal_center),
+                Paragraph(str(item['producto__nombre']), normal_center),
+                Paragraph(str(item['producto__categoria__nombre']), normal_center),
+                Paragraph(str(item['total_unidades']), normal_center),
+            ])
+    except Exception as e:
+        traceback.print_exc()
+        return HttpResponse("Error al preparar datos del PDF (Más Vendidos).", status=500)
+
+    if len(data) == 1: 
+        data.append([Paragraph("No se encontraron productos vendidos para este rango.", normal_center), "", "", "", ""])
+
+    try:
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=letter, topMargin=72, bottomMargin=72, title=titulo_reporte)
+        elements = []
+        
+        fecha_gen = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        elements.append(Paragraph(f"Generado el: {fecha_gen} por {usuario_perfil.nombre}", normal_right))
+        elements.append(Spacer(1, 12))
+        elements.append(Paragraph(titulo_reporte, title_style))
+        elements.append(Spacer(1, 24))
+
+        intro_texto = f"Este reporte detalla los <b>Top {len(top_productos_data)} productos</b> más vendidos"
+        if fecha_inicio and fecha_fin:
+            intro_texto += f" entre <b>{fecha_inicio}</b> y <b>{fecha_fin}</b>."
+        else:
+            intro_texto += " histórico completo."
+        elements.append(Paragraph(intro_texto, normal_left))
+        elements.append(Spacer(1, 24))
+
+        table = Table(data, colWidths=[60, 80, 150, 100, 110], repeatRows=1)
+        table_style = TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#D6C7DC")), 
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor("#E6F7FF")), 
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ])
+        table.setStyle(table_style)
+        elements.append(table)
+
+        doc.build(elements)
+        buffer.seek(0)
+        pdf_bytes = buffer.read()
+        buffer.close()
+        
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="reporte_mas_vendidos.pdf"'
+        return response
+
+    except Exception as e:
+        traceback.print_exc()
+        return HttpResponse("Error interno generando el PDF de Más Vendidos.", status=500)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def generar_reporte_mas_vendidos_excel(request):
+    
+    try:
+        usuario_perfil = _get_user_permission(request)
+    except Exception as e:
+        return HttpResponse(f"Error de permisos: {e}", status=403)
+
+    try:
+        top_productos_data, titulo_reporte, fecha_inicio, fecha_fin = get_mas_vendidos_data(request)
+    except Exception as e:
+        return HttpResponse(f"Error al consultar la BD (Más Vendidos): {e}", status=500)
+
+    try:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Top 10 Vendidos"
+
+        header_font = Font(bold=True, color="FFFFFF")
+        header_fill = PatternFill(start_color="9B59B6", end_color="9B59B6", fill_type="solid")
+        center_align = Alignment(horizontal="center", vertical="center")
+
+        ws.merge_cells('A1:E1')
+        title_cell = ws['A1']
+        title_cell.value = titulo_reporte
+        title_cell.font = Font(bold=True, size=16)
+        title_cell.alignment = Alignment(horizontal="center")
+        ws.append([]) 
+        
+        headers = ["Ranking", "ID Producto", "Nombre Producto", "Categoría", "Unidades Vendidas"]
+        ws.append(headers)
+        
+        for col_num, header in enumerate(headers, 1):
+            cell = ws.cell(row=3, column=col_num)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = center_align
+
+        row_num = 4 
+        for i, item in enumerate(top_productos_data):
+            ws.append([
+                i + 1,
+                item['producto__id'],
+                item['producto__nombre'],
+                item['producto__categoria__nombre'],
+                item['total_unidades']
+            ])
+            ws[f'E{row_num}'].number_format = '#,##0'
+            row_num += 1
+
+        for col in ws.columns:
+            max_length = 0
+            column = col[0].column_letter 
+            for cell in col:
+                try:
+                    if len(str(cell.value)) > max_length:
+                        max_length = len(str(cell.value))
+                except:
+                    pass
+            adjusted_width = (max_length + 2)
+            ws.column_dimensions[column].width = adjusted_width
+
+        response = HttpResponse(
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        filename = f'reporte_mas_vendidos_{fecha_inicio or "inicio"}_a_{fecha_fin or "fin"}.xlsx'
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        
+        wb.save(response)
+        return response
+
+    except Exception as e:
+        traceback.print_exc()
+        return HttpResponse("Error interno generando el Excel de Más Vendidos.", status=500)
