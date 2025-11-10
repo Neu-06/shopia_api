@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'apps.productos',
     'apps.ventas',
     'apps.reportes',
+    'apps.predicciones',
 ]
 
 AUTH_USER_MODEL = 'usuarios.Usuario'
