@@ -156,6 +156,18 @@ if nlp:
         {"label": "PRECIO", "pattern": [{"LOWER": "de"}, {"IS_DIGIT": True}]}, #de 5000
         {"label": "PRECIO", "pattern": [{"LOWER": "precio"}, {"LOWER": "de"}, {"IS_DIGIT": True}]}, # precio de 5000
         {"label": "PRECIO", "pattern": [{"IS_DIGIT": True}]},#5000
+
+
+        #patrones para agregar a carrito y cantidades
+        {"label":"NUMERO","pattern":[{"IS_DIGIT": True}]},
+        {"label":"NUMERO","pattern":"un","id":"1"},
+        {"label":"NUMERO","pattern":"uno","id":"1"},
+        {"label":"NUMERO","pattern":"una","id":"1"},
+        {"label":"NUMERO","pattern":"dos","id":"2"},
+        {"label":"NUMERO","pattern":"tres","id":"3"},
+        {"label":"NUMERO","pattern":"cuatro","id":"4"},
+        {"label":"NUMERO","pattern":"cinco","id":"5"},
+        {"label":"NUMERO","pattern":"seis","id":"6"},
     
     ]
     ruler.add_patterns(patterns)
@@ -178,6 +190,7 @@ if nlp:
     
     #para productos
     pattern_ver_categoria = [{"LOWER": {"IN": ["mostrar", "ver", "muéstrame"]}}, {"LEMMA": "categoría", "OP": "?"}, {"ENT_TYPE": "CATEGORIA"}]
+    pattern_ver_categoria = [{"LOWER": {"IN": ["mostrar", "ver", "mostrame"]}}, {"LEMMA": "categoría", "OP": "?"}, {"ENT_TYPE": "CATEGORIA"}]
     pattern_buscar_precio = [{"LOWER": {"IN": ["buscar", "ver", "mostrar"]}}, {"LOWER": {"IN": ["productos", "cosas"]}}, {"ENT_TYPE": "PRECIO"}]
     pattern_buscar_texto = [{"LOWER": {"IN": ["buscar", "encontrar"]}}, {"IS_ASCII": True, "OP": "+"}] # Captura el resto de la frase
 
@@ -191,6 +204,21 @@ if nlp:
     pattern_top_productos = [{"LOWER": "top"}, {"LOWER": "productos"}]
     matcher.add("REPORTE_MAS_VENDIDO", [pattern_mas_vendido, pattern_mas_vendidos, pattern_top_productos])
     
+
+    #patrones para agregar a carrito y cantidades
+    pattern_agregar_carrito = [{"LEMMA": {"IN": ["agregar", "añadir", "meter", "comprar"]}}, {"LOWER": "al", "OP": "?"}, {"LOWER": "carrito"}]
+    pattern_agregar_cantidad = [{"LEMMA": {"IN": ["agregar", "añadir", "meter", "comprar"]}}, {"ENT_TYPE": "NUMERO"}]
+    pattern_agregar_producto = [{"LEMMA": {"IN": ["agregar", "añadir", "meter", "comprar"]}}, {"LOWER": "este"}, {"LOWER": "producto"}]
+    #pattern_finalizar_compra=[{"LEMMA":{"IN":["finalizar","terminar","pagar"]}},{"LOWER":"compra"}]
+
+
+    matcher.add("AGREGAR_CARRITO", [
+        pattern_agregar_carrito, 
+        pattern_agregar_cantidad,
+        pattern_agregar_producto,
+    ])
+
+    #matcher.add("FINALIZAR_COMPRA", [pattern_finalizar_compra])
 
     print("[NLP Service] Patrones de voz e intenciones cargados.")
 else:
@@ -208,6 +236,7 @@ def procesar_comando_voz(texto: str) -> dict:
 
     fechas_encontradas=[]
     precios_encontrados=[]
+    cantidad=1
     for ent in doc.ents:
         if ent.label_ == "FECHA_RELATIVA" and 'fecha' not in entidades_encontradas:
             entidad_id = ent.ent_id_
@@ -225,6 +254,18 @@ def procesar_comando_voz(texto: str) -> dict:
             print(f"Entidad precio encontrada: {ent.text}")
             params.update(_extraer_precios(ent.text))
             precios_encontrados.append(ent.text)
+
+        if ent.label_ == "NUMERO" and 'cantidad' not in entidades_encontradas:
+            print(f"Entidad NUMERO encontrada: {ent.text}")
+            if ent.ent_id_: 
+                cantidad = int(ent.ent_id_)
+            else:
+                try:
+                    cantidad = int(ent.text)
+                except:
+                    pass # 
+            entidades_encontradas['cantidad'] = True
+        
     #procesar fechas 
     if len(fechas_encontradas) > 0:
         entidades_encontradas['fecha'] = True
@@ -263,7 +304,11 @@ def procesar_comando_voz(texto: str) -> dict:
         intent_string = nlp.vocab.strings[match_id]
         print(f"Intención encontrada: {intent_string}")
         
+
+    
+    
     #hacer accion en base a todos los patrones encontrados
+    
     #reportes 
     if intent_string and intent_string.startswith("REPORTE_"):
         if intent_string == "REPORTE_PDF_CLIENTES":
@@ -302,6 +347,7 @@ def procesar_comando_voz(texto: str) -> dict:
                 "params": params 
             }
         
+        
 
     
     #busqueda en la tienda por categorias, o precios
@@ -335,6 +381,23 @@ def procesar_comando_voz(texto: str) -> dict:
                 "url": "/catalogo/buscar",
                 "params": params 
             }
+        
+
+    #agregar al carrito
+    if intent_string == "AGREGAR_CARRITO":
+        params['cantidad'] = cantidad
+        return {
+            "accion": "AGREGAR_CARRITO",
+            "url": "api/ventas/carrito/agregar-producto/",
+            "params": params 
+        }
+    
+    #if intent_string == "FINALIZAR_COMPRA":
+     #       return{
+      #          "accion":"FINALIZAR_COMPRA",
+       #         "url":"api/ventas/carrito/finalizar-compra/",
+        #    }
+    
             
     #si no entendio nada
     return {"error": "Comando no reconocido. Intente 'reporte de ventas' o 'mostrar teclados'."}
