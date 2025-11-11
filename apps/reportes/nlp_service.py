@@ -206,11 +206,10 @@ if nlp:
     
 
     #patrones para agregar a carrito y cantidades
-    pattern_agregar_carrito = [{"LEMMA": {"IN": ["agregar", "añadir", "meter", "comprar"]}}, {"LOWER": "al", "OP": "?"}, {"LOWER": "carrito"}]
-    pattern_agregar_cantidad = [{"LEMMA": {"IN": ["agregar", "añadir", "meter", "comprar"]}}, {"ENT_TYPE": "NUMERO"}]
-    pattern_agregar_producto = [{"LEMMA": {"IN": ["agregar", "añadir", "meter", "comprar"]}}, {"LOWER": "este"}, {"LOWER": "producto"}]
-    #pattern_finalizar_compra=[{"LEMMA":{"IN":["finalizar","terminar","pagar"]}},{"LOWER":"compra"}]
-
+    pattern_agregar_carrito = [{"LEMMA": {"IN": ["agregar", "añadir", "meter"]}}, {"LOWER": "al", "OP": "?"}, {"LOWER": "carrito"}]
+    pattern_agregar_cantidad = [{"LEMMA": {"IN": ["agregar", "añadir", "meter"]}}, {"ENT_TYPE": "NUMERO"}]
+    pattern_agregar_producto = [{"LEMMA": {"IN": ["agregar", "añadir", "meter"]}}, {"LOWER": "este"}, {"LOWER": "producto"}]
+    
 
     matcher.add("AGREGAR_CARRITO", [
         pattern_agregar_carrito, 
@@ -218,8 +217,7 @@ if nlp:
         pattern_agregar_producto,
     ])
 
-    #matcher.add("FINALIZAR_COMPRA", [pattern_finalizar_compra])
-
+    
     print("[NLP Service] Patrones de voz e intenciones cargados.")
 else:
     print("[NLP Service] ADVERTENCIA: NLP deshabilitado (modelo no cargado).")
@@ -293,6 +291,7 @@ def procesar_comando_voz(texto: str) -> dict:
         entidades_encontradas['precio'] = True
         params.update(_extraer_precios(precios_encontrados[0]))
 
+    
 
     #bucar intenciones
     matches = matcher(doc)
@@ -347,8 +346,7 @@ def procesar_comando_voz(texto: str) -> dict:
                 "params": params 
             }
         
-        
-
+      
     
     #busqueda en la tienda por categorias, o precios
     if 'categoria' in params or 'precio__gte' in params or 'precio__lte' in params:
@@ -392,11 +390,7 @@ def procesar_comando_voz(texto: str) -> dict:
             "params": params 
         }
     
-    #if intent_string == "FINALIZAR_COMPRA":
-     #       return{
-      #          "accion":"FINALIZAR_COMPRA",
-       #         "url":"api/ventas/carrito/finalizar-compra/",
-        #    }
+    
     
             
     #si no entendio nada

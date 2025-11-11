@@ -1,12 +1,20 @@
 from django.shortcuts import render
 from rest_framework import viewsets, permissions, response, status
-from rest_framework.decorators import action
+from rest_framework.decorators import action,api_view, permission_classes
 from django.db.models import ProtectedError
 from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 import stripe
 import traceback  # <-- AGREGA ESTO
+
+import re
+from django.db.models import Q,F
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+from apps.productos.models import Producto 
+from apps.usuarios.models import Usuario
 
 from .models import TipoPago, Carrito, ItemCarrito, Venta, DetalleVenta, Pago
 from .serializers import (
@@ -545,3 +553,115 @@ class VentaViewSet(viewsets.ReadOnlyModelViewSet):
                 {'error': str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+
+PALABRAS_FILTRO = [
+    'comprar', 'agrega', 'agregar', 'añadir', 'dame', 'quiero', 'al', 'carrito',
+    'un', 'una', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'del', 'la', 'el',
+    'de', 'y', 'a'
+]
+
+# Mapa de números de texto a enteros
+NUMEROS_TEXTO = {
+    'un': 1, 'una': 1, 'uno': 1,
+    'dos': 2, 'tres': 3, 'cuatro': 4, 'cinco': 5,
+}
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@transaction.atomic 
+def procesar_compra_prompt(request):
+    
+    prompt = request.data.get('prompt', '').lower()
+    if not prompt:
+        return Response({"error": "No se recibió ningún prompt."}, status=status.HTTP_400_BAD_REQUEST)
+
+    print(f"Procesando prompt: {prompt}")
+
+    try:
+        usuario_perfil = Usuario.objects.get(correo=request.user.correo)
+    except Usuario.DoesNotExist:
+        return Response({"error": "Usuario no encontrado."}, status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        return Response({"error": f"Error de autenticación: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+    cantidad = 1
+    cantidad_match = re.search(r'(\d+)', prompt)    
+    if cantidad_match:
+        try:
+            cantidad = int(cantidad_match.group(1))
+            prompt = prompt.replace(cantidad_match.group(1), '', 1) 
+        except: pass
+    else:
+        for palabra, valor in NUMEROS_TEXTO.items():
+            if f" {palabra} " in f" {prompt} ":
+                cantidad = valor
+                prompt = prompt.replace(palabra, '', 1)
+                break
+    
+    print(f"Cantidad detectada: {cantidad}")
+
+    tokens = prompt.split()
+    search_tokens = [t for t in tokens if t not in PALABRAS_FILTRO]
+    search_text = " ".join(search_tokens).strip()
+
+    if not search_text:
+        return Response({"error": "No pude identificar un producto en tu frase."}, status=status.HTTP_400_BAD_REQUEST)
+
+    print(f"Texto de búsqueda limpio: '{search_text}'")
+
+    try:
+        productos_encontrados = Producto.objects.filter(
+            Q(nombre__icontains=search_text) |
+            Q(marca__icontains=search_text) |
+            Q(categoria__nombre__icontains=search_text)
+        )
+        
+        if not productos_encontrados.exists():
+            return Response({"error": f"No encontré productos que coincidan con '{search_text}'."}, status=status.HTTP_404_NOT_FOUND)
+        
+        producto = productos_encontrados.first()
+        
+        print(f"Producto encontrado: {producto.nombre} (ID: {producto.id})")
+
+        if producto.stock < cantidad:
+            return Response({"error": f"Stock insuficiente para '{producto.nombre}'. Solo quedan {producto.stock} unidades."}, status=status.HTTP_400_BAD_REQUEST)
+
+        direccion_envio = "Avenida siempre viva 742"#getattr(usuario_perfil, 'direccion_predeterminada', None)
+        
+        if not direccion_envio:
+            print("No se encontró dirección predeterminada. ")
+            direccion_envio = "Dirección no especificada" 
+            
+        monto_total = producto.precio * cantidad
+
+        nueva_venta = Venta.objects.create(
+            usuario=usuario_perfil,
+            monto_total=monto_total,
+            direccion=direccion_envio,
+            estado='PAGADA' 
+        )
+
+        DetalleVenta.objects.create(
+            venta=nueva_venta,
+            producto=producto,
+            precio_unitario=producto.precio, 
+            cantidad=cantidad
+        )
+
+        producto.stock = F('stock') - cantidad
+        producto.save()
+
+        return Response({
+            "message": f"¡Compra realizada!",
+            "producto_nombre": producto.nombre,
+            "cantidad": cantidad,
+            "monto_total": monto_total,
+            "venta_id": nueva_venta.id
+        }, status=status.HTTP_200_OK)
+
+    except Exception as e:
+        traceback.print_exc()
+        return Response({"error": f"Error interno en el servidor: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
