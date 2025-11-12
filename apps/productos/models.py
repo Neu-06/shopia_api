@@ -1,4 +1,5 @@
 from django.db import models
+from .utils import notificar_stock_cero
 
 # Create your models here.
 class Categoria(models.Model):
@@ -47,6 +48,20 @@ class Producto(models.Model):
 
     def __str__(self):
         return self.nombre
+
+    def save(self, *args, **kwargs):
+        stock_anterior = None
+        if self.pk:
+            try:
+                stock_anterior = Producto.objects.get(pk=self.pk).stock
+            except Producto.DoesNotExist:
+                pass
+
+        super().save(*args, **kwargs)
+
+        # Si el stock acaba de llegar a 0 y antes era mayor a 0, dispara la notificación
+        if stock_anterior is not None and stock_anterior > 0 and self.stock == 0:
+            notificar_stock_cero(self)
 
 #modelo para las imagenes de un Producto
 class ImagenProducto(models.Model):

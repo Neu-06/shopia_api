@@ -66,10 +66,26 @@ class ProductoViewSet(viewsets.ModelViewSet):
 
 class CatalogoView(APIView):
     """
-    Devuelve las categorías con sus primeros 5 productos destacados, optimizado.
+    Devuelve las categorías con sus primeros 5 productos destacados.
+    Si el usuario está autenticado y tiene preferencia, muestra esa categoría primero.
     """
+    permission_classes = [permissions.AllowAny]
+    
     def get(self, request):
-        categorias = Categoria.objects.all()
+        categorias = list(Categoria.objects.all())
+        
+        # NUEVO: Reordenar si hay preferencia
+        if request.user.is_authenticated:
+            try:
+                from apps.usuarios.models import Usuario
+                usuario = Usuario.objects.get(correo=request.user.correo)
+                
+                if usuario.categoria_preferida and usuario.categoria_preferida in categorias:
+                    categorias.remove(usuario.categoria_preferida)
+                    categorias.insert(0, usuario.categoria_preferida)
+            except Exception:
+                pass  # Ignorar errores, mostrar catálogo normal
+
         # Trae todos los productos con sus imágenes en una sola consulta
         productos_por_categoria = (
             Producto.objects

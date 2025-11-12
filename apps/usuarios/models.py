@@ -71,6 +71,15 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     )
     fcm_token_actualizado = models.DateTimeField(null=True, blank=True)
 
+    categoria_preferida = models.ForeignKey(
+        'productos.Categoria',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='usuarios_preferencia',
+        help_text="Última categoría de producto comprado por el usuario"
+    )
+
     USERNAME_FIELD = 'correo'
     REQUIRED_FIELDS = []  
     objects = UsuarioManager()

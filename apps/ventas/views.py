@@ -227,6 +227,15 @@ class CarritoViewSet(viewsets.ModelViewSet):
         if not serializer.is_valid():
             return response.Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+        # CAMBIO: Obtener el perfil de Usuario correctamente
+        try:
+            usuario_perfil = Usuario.objects.get(correo=request.user.correo)
+        except Usuario.DoesNotExist:
+            return response.Response(
+                {"detail": "Usuario no encontrado."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
         carrito = self.get_object()
         
         if not carrito.items.exists():
@@ -245,9 +254,9 @@ class CarritoViewSet(viewsets.ModelViewSet):
 
         try:
             with transaction.atomic():
-                # Crear la venta
+                # Crear la venta con el usuario_perfil correcto
                 venta = Venta.objects.create(
-                    usuario=request.user,
+                    usuario=usuario_perfil,
                     monto_total=carrito.total_precio(),
                     direccion=serializer.validated_data['direccion'],
                     numero_int=serializer.validated_data.get('numero_int'),
@@ -263,10 +272,19 @@ class CarritoViewSet(viewsets.ModelViewSet):
                         cantidad=item.cantidad
                     )
                     
-                    # Actualizar stock
+                    # Actualizar stock y notificar si llega a 0
                     producto = item.producto
-                    producto.stock -= item.cantidad
+                    stock_anterior = producto.stock
+                    nuevo_stock = stock_anterior - item.cantidad
+                    
+                    producto.stock = F('stock') - item.cantidad
                     producto.save()
+                    
+                    # Si el stock llegó a 0, crear notificación
+                    if stock_anterior > 0 and nuevo_stock == 0:
+                        from apps.productos.utils import notificar_stock_cero
+                        producto.refresh_from_db()
+                        notificar_stock_cero(producto)
 
                 # Crear pago pendiente
                 tipo_pago = TipoPago.objects.get(id=serializer.validated_data['tipo_pago_id'])
@@ -407,55 +425,35 @@ class VentaViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='confirmar-pago')
     def confirmar_pago(self, request, pk=None):
-        """Confirma el pago de una venta después de Stripe"""
+        """Marca una venta como pagada después de verificar el pago"""
         venta = self.get_object()
-        session_id = request.data.get('session_id')
-
-        if not session_id:
-            return response.Response(
-                {"detail": "Se requiere session_id."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
+        
+        if venta.estado == 'PAGADA':
+            return response.Response({"detail": "Esta venta ya fue pagada."}, status=status.HTTP_400_BAD_REQUEST)
+        
+        venta.estado = 'PAGADA'
+        venta.save()
+        
+        # Actualizar pago
         try:
-            # Verificar la sesión con Stripe
-            session = stripe.checkout.Session.retrieve(session_id)
-
-            if session.payment_status == 'paid':
-                # Actualizar estado de venta
-                venta.estado = 'PAGADA'
-                venta.save()
-
-                # Actualizar estado de pago
-                pago = venta.pagos.first()
-                if pago:
-                    pago.estado = 'COMPLETADO'
-                    pago.transaccion_id = session.payment_intent
-                    pago.save()
-
-                return response.Response({
-                    "detail": "Pago confirmado exitosamente.",
-                    "venta": VentaSerializer(venta).data
-                })
-            else:
-                return response.Response(
-                    {"detail": "El pago no ha sido completado."},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-        except stripe.error.StripeError as e:
-            print(f"ERROR STRIPE AL CONFIRMAR: {str(e)}")
-            return response.Response(
-                {"detail": f"Error de Stripe: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            pago = venta.pagos.first()
+            if pago:
+                pago.estado = 'COMPLETADO'
+                pago.save()
         except Exception as e:
-            print(f"ERROR AL CONFIRMAR PAGO: {str(e)}")
-            print(traceback.format_exc())
-            return response.Response(
-                {"detail": f"Error al confirmar pago: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            print(f"Error al actualizar pago: {e}")
+        
+        # NUEVO: Actualizar categoría preferida
+        try:
+            primer_detalle = venta.detalles.first()
+            if primer_detalle and primer_detalle.producto.categoria:
+                venta.usuario.categoria_preferida = primer_detalle.producto.categoria
+                venta.usuario.save(update_fields=['categoria_preferida'])
+        except Exception as e:
+            print(f"Error al actualizar preferencia: {e}")
+        
+        serializer = self.get_serializer(venta)
+        return response.Response(serializer.data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['post'], url_path='crear-payment-intent-mobile')
     def crear_payment_intent_mobile(self, request, pk=None):

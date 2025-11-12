@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework import status
 
 from apps.productos.models import Producto, Categoria
+from apps.productos.utils import notificar_stock_cero
 from apps.usuarios.models import Usuario
 from .models import Venta, DetalleVenta, ItemCarrito, Carrito
 
@@ -113,11 +114,9 @@ def procesar_compra_prompt(request):
     except Exception as e:
         return Response({"error": f"Error de autenticación: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # Extraer cantidad
     cantidad, prompt_limpio = _extraer_cantidad_de_prompt(prompt)
     print(f"[COMPRA INTELIGENTE] Cantidad detectada: {cantidad}")
 
-    # Limpiar texto de búsqueda
     search_text = _limpiar_prompt_busqueda(prompt_limpio)
 
     if not search_text:
@@ -126,7 +125,6 @@ def procesar_compra_prompt(request):
     print(f"[COMPRA INTELIGENTE] Texto de búsqueda limpio: '{search_text}'")
 
     try:
-        # Buscar productos
         productos_encontrados = Producto.objects.filter(
             Q(nombre__icontains=search_text) |
             Q(marca__icontains=search_text) |
@@ -143,19 +141,15 @@ def procesar_compra_prompt(request):
         
         print(f"[COMPRA INTELIGENTE] Producto encontrado: {producto.nombre} (ID: {producto.id})")
 
-        # Verificar stock
         if producto.stock < cantidad:
             return Response({
                 "success": False,
                 "error": f"Stock insuficiente para '{producto.nombre}'. Solo quedan {producto.stock} unidades."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Dirección predeterminada
         direccion_envio = "Calle 0"
-            
         monto_total = producto.precio * cantidad
 
-        # Crear venta con estado PAGADA
         nueva_venta = Venta.objects.create(
             usuario=usuario_perfil,
             monto_total=monto_total,
@@ -163,7 +157,6 @@ def procesar_compra_prompt(request):
             estado='PAGADA'
         )
 
-        # Crear detalle de venta
         DetalleVenta.objects.create(
             venta=nueva_venta,
             producto=producto,
@@ -171,9 +164,25 @@ def procesar_compra_prompt(request):
             cantidad=cantidad
         )
 
-        # Actualizar stock
+        # CAMBIO: Verificar stock antes de actualizar y notificar si llega a 0
+        stock_anterior = producto.stock
+        nuevo_stock = stock_anterior - cantidad
+        
         producto.stock = F('stock') - cantidad
         producto.save()
+        
+        # Si el stock llegó a 0, crear notificación
+        if stock_anterior > 0 and nuevo_stock == 0:
+            producto.refresh_from_db()
+            notificar_stock_cero(producto)
+        
+        # NUEVO: Actualizar categoría preferida
+        try:
+            if producto.categoria:
+                usuario_perfil.categoria_preferida = producto.categoria
+                usuario_perfil.save(update_fields=['categoria_preferida'])
+        except Exception as e:
+            print(f"Error al actualizar preferencia: {e}")
 
         return Response({
             "success": True,
