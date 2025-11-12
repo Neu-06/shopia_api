@@ -946,7 +946,7 @@ def generar_reporte_mas_vendidos_excel(request):
         header_fill = PatternFill(start_color="9B59B6", end_color="9B59B6", fill_type="solid")
         center_align = Alignment(horizontal="center", vertical="center")
 
-        ws.merge_cells('A1:E1')
+        
         title_cell = ws['A1']
         title_cell.value = titulo_reporte
         title_cell.font = Font(bold=True, size=16)

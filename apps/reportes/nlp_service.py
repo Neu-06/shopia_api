@@ -127,6 +127,9 @@ except IOError:
 #definicion de patrones
 if nlp:
     #definicion de fechas
+    if "entity_ruler" in nlp.pipe_names:
+        nlp.remove_pipe("entity_ruler")
+
     ruler = nlp.add_pipe("entity_ruler", before="ner")
     patterns = [
         #para reportes
@@ -146,7 +149,13 @@ if nlp:
         {"label":"FECHA_RELATIVA","pattern":[{"LOWER":"noviembre"}],"id":"NOVIEMBRE"},
         {"label":"FECHA_RELATIVA","pattern":[{"LOWER":"diciembre"}],"id":"DICIEMBRE"},
 
-    
+        #patrones para formatos de documento
+        {"label": "FORMATO", "pattern": "pdf", "id": "PDF"},
+        {"label": "FORMATO", "pattern": "en pdf", "id": "PDF"},
+        {"label": "FORMATO", "pattern": "excel", "id": "EXCEL"},
+        {"label": "FORMATO", "pattern": "en excel", "id": "EXCEL"},
+        {"label": "FORMATO", "pattern": "xlsx", "id": "EXCEL"},
+
         #para productos
         {"label": "PRECIO", "pattern": [{"LOWER": {"IN": ["entre", "de"]}}, {"IS_DIGIT": True}, {"LOWER": {"IN": ["y", "a"]}}, {"IS_DIGIT": True}]},
         {"label": "PRECIO", "pattern": [{"LOWER": "menos"}, {"LOWER": "de"}, {"IS_DIGIT": True}]},
@@ -156,6 +165,18 @@ if nlp:
         {"label": "PRECIO", "pattern": [{"LOWER": "de"}, {"IS_DIGIT": True}]}, #de 5000
         {"label": "PRECIO", "pattern": [{"LOWER": "precio"}, {"LOWER": "de"}, {"IS_DIGIT": True}]}, # precio de 5000
         {"label": "PRECIO", "pattern": [{"IS_DIGIT": True}]},#5000
+
+
+        #patrones para agregar a carrito y cantidades
+        {"label":"NUMERO","pattern":[{"IS_DIGIT": True}]},
+        {"label":"NUMERO","pattern":"un","id":"1"},
+        {"label":"NUMERO","pattern":"uno","id":"1"},
+        {"label":"NUMERO","pattern":"una","id":"1"},
+        {"label":"NUMERO","pattern":"dos","id":"2"},
+        {"label":"NUMERO","pattern":"tres","id":"3"},
+        {"label":"NUMERO","pattern":"cuatro","id":"4"},
+        {"label":"NUMERO","pattern":"cinco","id":"5"},
+        {"label":"NUMERO","pattern":"seis","id":"6"},
     
     ]
     ruler.add_patterns(patterns)
@@ -171,13 +192,20 @@ if nlp:
     pattern_dash_clientes = [{"LOWER": "dashboard"}, {"LOWER": "de", "OP": "?"}, {"LOWER": "clientes"}]
     pattern_dash_ventas = [{"LOWER": "dashboard"}, {"LOWER": "de", "OP": "?"}, {"LOWER": "ventas"}]
     
-    matcher.add("REPORTE_PDF_VENTAS", [pattern_pdf_ventas])
+    pattern_ventas = [{"LOWER": {"IN": ["reporte", "listado", "descargar"]}}, {"LOWER": "de", "OP": "?"}, {"LOWER": "ventas"}]
+    pattern_clientes = [{"LOWER": {"IN": ["reporte", "listado", "descargar"]}}, {"LOWER": "de", "OP": "?"}, {"LOWER": "clientes"}]
+
+    #matcher.add("REPORTE_PDF_VENTAS", [pattern_pdf_ventas])
     matcher.add("REPORTE_PDF_CLIENTES", [pattern_pdf_clientes])
     matcher.add("REPORTE_DASH_CLIENTES", [pattern_dash_clientes])
     matcher.add("REPORTE_DASH_VENTAS", [pattern_dash_ventas])
+
+    matcher.add("REPORTE_VENTAS", [pattern_ventas]) 
+    matcher.add("REPORTE_CLIENTES", [pattern_clientes])
     
     #para productos
     pattern_ver_categoria = [{"LOWER": {"IN": ["mostrar", "ver", "muéstrame"]}}, {"LEMMA": "categoría", "OP": "?"}, {"ENT_TYPE": "CATEGORIA"}]
+    pattern_ver_categoria = [{"LOWER": {"IN": ["mostrar", "ver", "mostrame"]}}, {"LEMMA": "categoría", "OP": "?"}, {"ENT_TYPE": "CATEGORIA"}]
     pattern_buscar_precio = [{"LOWER": {"IN": ["buscar", "ver", "mostrar"]}}, {"LOWER": {"IN": ["productos", "cosas"]}}, {"ENT_TYPE": "PRECIO"}]
     pattern_buscar_texto = [{"LOWER": {"IN": ["buscar", "encontrar"]}}, {"IS_ASCII": True, "OP": "+"}] # Captura el resto de la frase
 
@@ -192,6 +220,19 @@ if nlp:
     matcher.add("REPORTE_MAS_VENDIDO", [pattern_mas_vendido, pattern_mas_vendidos, pattern_top_productos])
     
 
+    #patrones para agregar a carrito y cantidades
+    pattern_agregar_carrito = [{"LEMMA": {"IN": ["agregar", "añadir", "meter"]}}, {"LOWER": "al", "OP": "?"}, {"LOWER": "carrito"}]
+    pattern_agregar_cantidad = [{"LEMMA": {"IN": ["agregar", "añadir", "meter"]}}, {"ENT_TYPE": "NUMERO"}]
+    pattern_agregar_producto = [{"LEMMA": {"IN": ["agregar", "añadir", "meter"]}}, {"LOWER": "este"}, {"LOWER": "producto"}]
+    
+
+    matcher.add("AGREGAR_CARRITO", [
+        pattern_agregar_carrito, 
+        pattern_agregar_cantidad,
+        pattern_agregar_producto,
+    ])
+
+    
     print("[NLP Service] Patrones de voz e intenciones cargados.")
 else:
     print("[NLP Service] ADVERTENCIA: NLP deshabilitado (modelo no cargado).")
@@ -205,9 +246,11 @@ def procesar_comando_voz(texto: str) -> dict:
     doc = nlp(texto.lower()) 
     params = {}
     entidades_encontradas = {} 
+    formato_reporte="PDF"
 
     fechas_encontradas=[]
     precios_encontrados=[]
+    cantidad=1
     for ent in doc.ents:
         if ent.label_ == "FECHA_RELATIVA" and 'fecha' not in entidades_encontradas:
             entidad_id = ent.ent_id_
@@ -225,6 +268,23 @@ def procesar_comando_voz(texto: str) -> dict:
             print(f"Entidad precio encontrada: {ent.text}")
             params.update(_extraer_precios(ent.text))
             precios_encontrados.append(ent.text)
+
+        if ent.label_ == "NUMERO" and 'cantidad' not in entidades_encontradas:
+            print(f"Entidad NUMERO encontrada: {ent.text}")
+            if ent.ent_id_: 
+                cantidad = int(ent.ent_id_)
+            else:
+                try:
+                    cantidad = int(ent.text)
+                except:
+                    pass # 
+            entidades_encontradas['cantidad'] = True
+        
+        if ent.label_ == "FORMATO":
+            formato_reporte = ent.ent_id_ 
+            entidades_encontradas['formato'] = True
+            print(f"Entidad formato encontrada: {formato_reporte}")
+        
     #procesar fechas 
     if len(fechas_encontradas) > 0:
         entidades_encontradas['fecha'] = True
@@ -252,6 +312,7 @@ def procesar_comando_voz(texto: str) -> dict:
         entidades_encontradas['precio'] = True
         params.update(_extraer_precios(precios_encontrados[0]))
 
+    
 
     #bucar intenciones
     matches = matcher(doc)
@@ -263,7 +324,11 @@ def procesar_comando_voz(texto: str) -> dict:
         intent_string = nlp.vocab.strings[match_id]
         print(f"Intención encontrada: {intent_string}")
         
+
+    
+    
     #hacer accion en base a todos los patrones encontrados
+    
     #reportes 
     if intent_string and intent_string.startswith("REPORTE_"):
         if intent_string == "REPORTE_PDF_CLIENTES":
@@ -273,12 +338,31 @@ def procesar_comando_voz(texto: str) -> dict:
                     "fileName": "listado_clientes.pdf", 
                     "params": params}
         
-        elif intent_string == "REPORTE_PDF_VENTAS":
-            return {"accion": "descargar", 
-                    "reporte_id": "ventas", 
-                    "url": "/api/reportes/ventas/pdf/", 
-                    "fileName": "listado_ventas.pdf", 
-                    "params": params}
+
+        elif intent_string == "REPORTE_VENTAS":
+            
+            if formato_reporte == "EXCEL":
+                print("Generando respuesta para REPORTE_VENTAS en EXCEL")
+                return {"accion": "descargar", 
+                        "reporte_id": "ventas", 
+                        "url": "/api/reportes/ventas/excel/",
+                        "fileName": "listado_ventas.xlsx", 
+                        "params": params}
+            else:
+                print("Generando respuesta para REPORTE_VENTAS en PDF (default)")
+                return {"accion": "descargar", 
+                        "reporte_id": "ventas", 
+                        "url": "/api/reportes/ventas/pdf/",
+                        "fileName": "listado_ventas.pdf", 
+                        "params": params}
+
+
+        #elif intent_string == "REPORTE_PDF_VENTAS":
+         #   return {"accion": "descargar", 
+          #          "reporte_id": "ventas", 
+           #         "url": "/api/reportes/ventas/pdf/", 
+            #        "fileName": "listado_ventas.pdf", 
+             #       "params": params}
         
         elif intent_string == "REPORTE_DASH_CLIENTES":
             return {"accion": "navegar", 
@@ -294,15 +378,24 @@ def procesar_comando_voz(texto: str) -> dict:
         
         
         if intent_string == "REPORTE_MAS_VENDIDO":
-            return {
-                "accion": "descargar", 
-                "reporte_id": "mas_vendidos",
-                "url": "/api/reportes/mas_vendidos/pdf/", 
-                "fileName": "reporte_mas_vendidos.pdf", 
-                "params": params 
-            }
+            if formato_reporte=="EXCEL":
+                return{
+                    "accion": "descargar", 
+                    "reporte_id": "mas_vendidos",
+                    "url": "/api/reportes/mas_vendidos/excel/", 
+                    "fileName": "reporte_mas_vendidos.xlsx", 
+                    "params": params    
+                }
+            else:
+                return {
+                    "accion": "descargar", 
+                    "reporte_id": "mas_vendidos",
+                    "url": "/api/reportes/mas_vendidos/pdf/", 
+                    "fileName": "reporte_mas_vendidos.pdf", 
+                    "params": params 
+                }
         
-
+      
     
     #busqueda en la tienda por categorias, o precios
     if 'categoria' in params or 'precio__gte' in params or 'precio__lte' in params:
@@ -335,6 +428,19 @@ def procesar_comando_voz(texto: str) -> dict:
                 "url": "/catalogo/buscar",
                 "params": params 
             }
+        
+
+    #agregar al carrito
+    if intent_string == "AGREGAR_CARRITO":
+        params['cantidad'] = cantidad
+        return {
+            "accion": "AGREGAR_CARRITO",
+            "url": "api/ventas/carrito/agregar-producto/",
+            "params": params 
+        }
+    
+    
+    
             
     #si no entendio nada
     return {"error": "Comando no reconocido. Intente 'reporte de ventas' o 'mostrar teclados'."}
