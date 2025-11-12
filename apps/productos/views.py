@@ -64,6 +64,12 @@ class ProductoViewSet(viewsets.ModelViewSet):
                 return Response({'error': str(e)}, status=400)
         return Response({'error': 'public_id requerido'}, status=400)
 
+    def get_queryset(self):
+        #  SOLO AGREGAR select_related y prefetch_related
+        return Producto.objects.filter(
+            estado=True
+        ).select_related('categoria').prefetch_related('imagenes')
+
 class CatalogoView(APIView):
     """
     Devuelve las categorías con sus primeros 5 productos destacados.

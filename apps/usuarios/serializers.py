@@ -162,90 +162,41 @@ class NotificacionReadSerializer(serializers.ModelSerializer):
         return obj.usuarios.count()
 
 class NotificacionWriteSerializer(serializers.ModelSerializer):
-    """Serializer para crear/editar notificaciones"""
+    """Serializer para crear/actualizar notificaciones"""
     usuarios_ids = serializers.ListField(
         child=serializers.IntegerField(),
         write_only=True,
         required=False,
-        help_text="Lista de IDs de usuarios objetivo. Si está vacío, se envía a todos los clientes."
+        allow_empty=True,
+        help_text="Lista de IDs de usuarios. Si está vacía, se envía a todos los clientes"
     )
+    
+    creado_por = serializers.HiddenField(default=serializers.CurrentUserDefault())
 
     class Meta:
         model = Notificacion
         fields = [
             'id', 'titulo', 'descripcion', 'tipo', 'plataforma',
-            'fecha_inicio', 'fecha_fin', 'estado', 'usuarios_ids'
+            'fecha_inicio', 'fecha_fin', 'estado', 
+            'usuarios_ids', 'creado_por'
         ]
-
-    def validate_usuarios_ids(self, value):
-        """Validar que los usuarios existen y son clientes"""
-        if value:
-            usuarios_validos = Usuario.objects.filter(
-                id__in=value,
-                roles__nombre='cliente',
-                estado=True
-            ).count()
-            if usuarios_validos != len(value):
-                raise serializers.ValidationError(
-                    "Algunos usuarios no existen o no son clientes activos"
-                )
-        return value
+        read_only_fields = ['id']
 
     def create(self, validated_data):
         usuarios_ids = validated_data.pop('usuarios_ids', [])
-        request = self.context.get('request')
         
-        # Asignar creado_por
-        if request and request.user:
-            validated_data['creado_por'] = request.user
-
+        # Crear notificación
         notificacion = Notificacion.objects.create(**validated_data)
-
-        # Asignar usuarios objetivo
+        
+        # Asignar usuarios
         if usuarios_ids:
-            usuarios = Usuario.objects.filter(
-                id__in=usuarios_ids,
-                roles__nombre='cliente',
-                estado=True
-            )
+            usuarios = Usuario.objects.filter(id__in=usuarios_ids, roles__nombre='cliente', estado=True)
         else:
-            # Si no se especifican usuarios, enviar a todos los clientes activos
-            usuarios = Usuario.objects.filter(
-                roles__nombre='cliente',
-                estado=True
-            )
-
+            usuarios = Usuario.objects.filter(roles__nombre='cliente', estado=True)
+        
         notificacion.usuarios.set(usuarios)
         
-        # 🆕 Enviar notificaciones push SOLO si plataforma='push' y estado=True
-        if notificacion.plataforma == 'push' and notificacion.estado:
-            self._enviar_notificaciones_push(notificacion, usuarios)
-        
         return notificacion
-
-    def _enviar_notificaciones_push(self, notificacion, usuarios):
-        """Envía notificaciones push a los usuarios con token FCM"""
-        # Obtener tokens FCM de usuarios activos
-        tokens = list(
-            usuarios.filter(fcm_token__isnull=False)
-            .exclude(fcm_token='')
-            .values_list('fcm_token', flat=True)
-        )
-        
-        if tokens:
-            resultado = enviar_push_notifications_masivas(
-                tokens=tokens,
-                titulo=notificacion.titulo,
-                descripcion=notificacion.descripcion,
-                data={
-                    'notificacion_id': str(notificacion.id),
-                    'tipo': notificacion.tipo,
-                }
-            )
-            
-            print(f"📱 Push notifications enviadas: {resultado}")
-        else:
-            print("⚠️ No hay usuarios con tokens FCM registrados")
 
     def update(self, instance, validated_data):
         usuarios_ids = validated_data.pop('usuarios_ids', None)

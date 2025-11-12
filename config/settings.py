@@ -143,6 +143,7 @@ DATABASES = {
             'sslmode': 'require',
         },
         'CONN_MAX_AGE': 60,  
+        'CONN_HEALTH_CHECKS': True,
     }
 }
 

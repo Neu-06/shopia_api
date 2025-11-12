@@ -191,7 +191,10 @@ class ClienteViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Usuario.objects.filter(roles__nombre="cliente").distinct()
+        # ✅ SOLO AGREGAR prefetch_related
+        return Usuario.objects.filter(
+            roles__nombre="cliente"
+        ).prefetch_related('roles').distinct()
 
     def get_serializer_class(self):
         if self.action in ("create", "update", "partial_update"):
@@ -377,7 +380,10 @@ class NotificacionViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     
     def get_queryset(self):
-        return Notificacion.objects.all().select_related('creado_por').order_by('-fecha_creacion')
+        # ✅ SOLO AGREGAR select_related y prefetch_related
+        return Notificacion.objects.select_related('creado_por').prefetch_related(
+            'usuarios', 'lecturas'
+        ).order_by('-fecha_creacion')
 
     def get_serializer_class(self):
         if self.action in ['create', 'update', 'partial_update']:
@@ -385,15 +391,46 @@ class NotificacionViewSet(viewsets.ModelViewSet):
         return NotificacionReadSerializer
 
     def perform_create(self, serializer):
-        """Registrar en bitácora cuando se crea una notificación"""
+        """Registrar en bitácora y enviar push cuando se crea una notificación"""
         notificacion = serializer.save()
+        
         registrar_bitacora(
             self.request.user,
             "NOTIFICACION_CREADA",
             f'Notificación "{notificacion.titulo}" creada para {notificacion.usuarios.count()} usuarios',
             self.request
         )
-
+        
+        # ✅ ENVIAR NOTIFICACIONES PUSH si la plataforma es 'push'
+        if notificacion.plataforma == 'push':
+            # Obtener tokens FCM de los usuarios destinatarios
+            tokens_fcm = list(
+                notificacion.usuarios.filter(
+                    fcm_token__isnull=False,
+                    estado=True
+                ).exclude(fcm_token='')
+                .values_list('fcm_token', flat=True)
+            )
+            
+            if tokens_fcm:
+                resultado = enviar_push_notifications_masivas(
+                    tokens=tokens_fcm,
+                    titulo=notificacion.titulo,
+                    descripcion=notificacion.descripcion,
+                    data={
+                        'tipo': notificacion.tipo,
+                        'notificacion_id': str(notificacion.id),
+                        'plataforma': notificacion.plataforma
+                    }
+                )
+                
+                if resultado['success']:
+                    print(f"📱 Push enviadas: {resultado['success_count']} éxito, {resultado['failure_count']} fallidas")
+                else:
+                    print(f"❌ Error al enviar push: {resultado.get('error', 'Desconocido')}")
+            else:
+                print("⚠️ No hay tokens FCM disponibles para los destinatarios")
+    
     def perform_update(self, serializer):
         """Registrar en bitácora cuando se actualiza una notificación"""
         notificacion = serializer.save()

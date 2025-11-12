@@ -240,9 +240,10 @@ class ProductoMasVendidoViewSet(viewsets.ReadOnlyModelViewSet):
         hoy = datetime.now()
         periodo = f"{hoy.year}-{hoy.month:02d}"
         
+        # ✅ SOLO AGREGAR select_related
         top = ProductoMasVendido.objects.filter(
             periodo=periodo
-        ).order_by('ranking')[:10]
+        ).select_related('producto', 'producto__categoria').order_by('ranking')[:10]
         
         serializer = self.get_serializer(top, many=True)
         
