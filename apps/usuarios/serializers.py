@@ -320,4 +320,4 @@ class NotificacionClienteSerializer(serializers.ModelSerializer):
 
 class GuardarTokenFCMSerializer(serializers.Serializer):
     """Serializer para guardar el token FCM del dispositivo"""
-    fcm_token = serializers.CharField(max_length=255)
+    fcm_token = serializers.CharField(required=True, max_length=255)
